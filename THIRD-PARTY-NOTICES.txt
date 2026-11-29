@@ -1,0 +1,29 @@
+Glyph Desk uses FFmpeg and FFprobe through their command-line interfaces.
+The media directory contains the FFmpeg 8.0.1 shared Windows build from Krita.
+
+FFmpeg 8.0.1-g1834eb471506fe3f6296aa844825ac317e51bd5b
+Copyright the FFmpeg developers.
+GNU Lesser General Public License version 2.1 or later.
+License text: LGPL-2.1.txt
+Upstream: https://ffmpeg.org/
+Krita's dependency build and upstream source pins:
+https://invent.kde.org/packaging/krita-deps-management
+FFmpeg Meson fork and source revision:
+https://gitlab.freedesktop.org/gstreamer/meson-ports/ffmpeg/-/tree/1834eb471506fe3f6296aa844825ac317e51bd5b
+The executable's -version output records the full build configuration.
+
+The shared media build includes code from these projects:
+OpenH264 (Cisco): https://github.com/cisco/openh264
+libvpx (WebM Project): https://chromium.googlesource.com/webm/libvpx/
+libaom (Alliance for Open Media): https://aomedia.googlesource.com/aom/
+LAME: https://lame.sourceforge.io/
+libogg, libvorbis, libtheora and Opus: https://www.xiph.org/
+libwebp: https://chromium.googlesource.com/webm/libwebp/
+GNU libiconv: https://www.gnu.org/software/libiconv/
+zlib: https://zlib.net/
+libvpl: https://github.com/intel/libvpl
+libc++ and libunwind: https://llvm.org/
+winpthreads: https://www.mingw-w64.org/
+
+Each component is provided under its upstream license. The media tools and their
+DLLs may be replaced with another compatible FFmpeg distribution.

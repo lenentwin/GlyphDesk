@@ -1,0 +1,15 @@
+[package]
+name = "glyph-desk"
+version = "1.4.0"
+edition = "2024"
+rust-version = "1.85"
+publish = false
+
+[[bin]]
+name = "GlyphDesk"
+path = "src/main.rs"
+
+[profile.release]
+lto = "thin"
+codegen-units = 1
+strip = "symbols"
