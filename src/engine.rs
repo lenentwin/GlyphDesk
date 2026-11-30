@@ -144,6 +144,7 @@ pub struct Layers {
     pub glow_color: u32,
     pub glow_opacity: u8,
     pub resolution: Resolution,
+    pub crop_custom: bool,
 }
 
 impl Default for Layers {
@@ -161,6 +162,7 @@ impl Default for Layers {
             glow_color: GLOW,
             glow_opacity: 42,
             resolution: Resolution::default(),
+            crop_custom: true,
         }
     }
 }
@@ -214,32 +216,36 @@ impl Renderer {
     pub fn compose(&self, top: &Frame, under: Option<&Frame>, layers: Layers, size: (usize, usize)) -> Frame {
         let (width, height) = size;
         let mut result = Frame { width, height, pixels: vec![BACKDROP; width * height] };
+        let crop = layers.crop_custom && matches!(layers.resolution, Resolution::Custom(..));
         if layers.glow && layers.glow_opacity > 0 {
-            self.draw_grid(&mut result, under.unwrap_or(top), layers, true);
+            self.draw_grid(&mut result, under.unwrap_or(top), layers, true, crop);
         }
         if layers.top_opacity > 0 {
             match layers.top {
-                TopLayer::Video => composite_video(&mut result, top, layers.top_opacity),
-                TopLayer::Ascii => self.draw_grid(&mut result, top, layers, false),
+                TopLayer::Video => composite_video(&mut result, top, layers.top_opacity, crop),
+                TopLayer::Ascii => self.draw_grid(&mut result, top, layers, false, crop),
             }
         }
         result
     }
 
-    fn draw_grid(&self, result: &mut Frame, source: &Frame, layers: Layers, glow: bool) {
-        let (width, height) = fitted_size(result, source);
+    fn draw_grid(&self, result: &mut Frame, source: &Frame, layers: Layers, glow: bool, crop: bool) {
+        let (input, output) = framing(result, source, crop);
+        let (width, height) = output;
         let origin_x = (result.width - width) / 2;
         let origin_y = (result.height - height) / 2;
+        let source_x = (source.width - input.0) / 2;
+        let source_y = (source.height - input.1) / 2;
         let density = if glow { layers.glow_columns } else { layers.columns };
-        let columns = density.clamp(1, width.min(source.width));
+        let columns = density.clamp(1, width.min(input.0));
         let rows = ((height as f32 * columns as f32 * CELL_ASPECT / width as f32).round() as usize)
-            .clamp(1, height.min(source.height));
-        let x_input = edges(source.width, columns);
-        let y_input = edges(source.height, rows);
+            .clamp(1, height.min(input.1));
+        let x_input = edges(input.0, columns);
+        let y_input = edges(input.1, rows);
         let mut cells = Vec::with_capacity(columns * rows);
         for yr in y_input.windows(2) {
             for xr in x_input.windows(2) {
-                cells.push(sample(source, xr[0], yr[0], xr[1], yr[1]));
+                cells.push(sample(source, source_x + xr[0], source_y + yr[0], source_x + xr[1], source_y + yr[1]));
             }
         }
         let x_edges = edges(width, columns);
@@ -281,7 +287,7 @@ impl Renderer {
     }
 }
 
-fn composite_video(result: &mut Frame, source: &Frame, opacity: u8) {
+fn composite_video(result: &mut Frame, source: &Frame, opacity: u8, crop: bool) {
     let overlay = |base: &mut u32, pixel: u32| {
         let alpha = (pixel >> 24) * u32::from(opacity) / 100;
         if alpha != 0 { *base = blend(*base, pixel, alpha); }
@@ -295,14 +301,16 @@ fn composite_video(result: &mut Frame, source: &Frame, opacity: u8) {
         let first = (center / 256).min(from - 1);
         (first, (first + 1).min(from - 1), (center % 256) as u32)
     };
-    let (width, height) = fitted_size(result, source);
+    let (input, (width, height)) = framing(result, source, crop);
+    let source_x = (source.width - input.0) / 2;
+    let source_y = (source.height - input.1) / 2;
     let left_margin = (result.width - width) / 2;
     let top_margin = (result.height - height) / 2;
-    let columns: Vec<_> = (0..width).map(|x| sample_at(x, source.width, width)).collect();
+    let columns: Vec<_> = (0..width).map(|x| sample_at(x, input.0, width)).collect();
     for (y, row) in result.pixels.chunks_exact_mut(result.width).skip(top_margin).take(height).enumerate() {
-        let (top, bottom, dy) = sample_at(y, source.height, height);
-        let row_a = &source.pixels[top * source.width..][..source.width];
-        let row_b = &source.pixels[bottom * source.width..][..source.width];
+        let (top, bottom, dy) = sample_at(y, input.1, height);
+        let row_a = &source.pixels[(top + source_y) * source.width + source_x..][..input.0];
+        let row_b = &source.pixels[(bottom + source_y) * source.width + source_x..][..input.0];
         for (base, &(left, right, dx)) in row[left_margin..left_margin + width].iter_mut().zip(&columns) {
             let a = interpolate(row_a[left], row_a[right], dx);
             let b = interpolate(row_b[left], row_b[right], dx);
@@ -315,6 +323,30 @@ fn fitted_size(canvas: &Frame, source: &Frame) -> (usize, usize) {
     let scale = (canvas.width as f64 / source.width as f64).min(canvas.height as f64 / source.height as f64);
     (((source.width as f64 * scale).round() as usize).clamp(1, canvas.width),
      ((source.height as f64 * scale).round() as usize).clamp(1, canvas.height))
+}
+
+fn framing(canvas: &Frame, source: &Frame, crop: bool) -> ((usize, usize), (usize, usize)) {
+    if crop {
+        (fitted_size(source, canvas), (canvas.width, canvas.height))
+    } else {
+        ((source.width, source.height), fitted_size(canvas, source))
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn custom_canvas_crops_the_center_by_default_and_can_fit_with_margins() {
+    let green = rgb(0, 255, 0);
+    let red = rgb(255, 0, 0);
+    let source = Frame { width: 8, height: 4, pixels: [red, red, green, green, green, green, red, red].repeat(4) };
+    let layers = Layers { top: TopLayer::Video, glow: false, top_opacity: 100,
+        resolution: Resolution::Custom(4, 4), ..Layers::default() };
+    let renderer = Renderer::new();
+    let cropped = renderer.compose(&source, None, layers, (4, 4));
+    assert!(cropped.pixels.iter().all(|&pixel| pixel == blend(BACKDROP, green, 255)));
+    let fitted = renderer.compose(&source, None, Layers { crop_custom: false, ..layers }, (4, 4));
+    assert_eq!(&fitted.pixels[..4], &[BACKDROP; 4]);
+    assert_eq!(&fitted.pixels[12..], &[BACKDROP; 4]);
 }
 
 fn interpolate(a: u32, b: u32, weight: u32) -> u32 {

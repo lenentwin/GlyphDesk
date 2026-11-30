@@ -559,18 +559,19 @@ impl App {
                 let changed = match self.choose(action, options, Some(selected), |choice| {
                     choice.map_or("Своё разрешение…", Resolution::label)
                 }) {
-                    Some(Some(preset)) => Some(preset),
+                    Some(Some(preset)) => Some((preset, self.layers.crop_custom)),
                     Some(None) => {
                         let initial = self.source.output_size(self.layers.resolution, self.layers.resolution.edge());
-                        match choose_resolution(self.window, initial) {
+                        match choose_resolution(self.window, initial, self.layers.crop_custom) {
                             Ok(resolution) => resolution,
                             Err(error) => { self.error("Не удалось открыть окно разрешения", error); None }
                         }
                     }
                     None => None,
                 };
-                if let Some(resolution) = changed {
+                if let Some((resolution, crop)) = changed {
                     self.layers.resolution = resolution;
+                    self.layers.crop_custom = crop;
                     self.recompose();
                 }
             }

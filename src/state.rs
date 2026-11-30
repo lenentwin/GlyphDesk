@@ -124,6 +124,10 @@ impl Store {
         let field = |name: &str| fields.get(name).copied().ok_or_else(|| INVALID.to_owned());
         let imports = self.imports();
         let composition = |name: &str| -> Result<Composition> {
+            let mut layers = read_layers(field(&format!("{name}.layers"))?)?;
+            if let Some(value) = fields.get(format!("{name}.crop_custom").as_str()) {
+                layers.crop_custom = value.parse().unwrap_or(true);
+            }
             Ok(Composition {
                 scene: Scene {
                     front: read_source(field(&format!("{name}.front"))?, &imports)?,
@@ -132,7 +136,7 @@ impl Store {
                         value => Some(read_source(value, &imports)?),
                     },
                 },
-                layers: read_layers(field(&format!("{name}.layers"))?)?,
+                layers,
             })
         };
         let mut colors = [0; 16];
@@ -331,6 +335,7 @@ fn write_composition(output: &mut String, key: &str, value: &Composition) -> Res
         write!(output, "|{width}x{height}").unwrap();
     }
     output.push('\n');
+    writeln!(output, "{key}.crop_custom={}", layers.crop_custom).unwrap();
     Ok(())
 }
 
@@ -352,6 +357,7 @@ fn read_layers(text: &str) -> Result<Layers> {
             None => Resolution::default(),
             Some(value) => choice(Resolution::ALL, value.parse().ok())?,
         },
+        crop_custom: true,
     };
     if let Some(custom) = fields.next() {
         let (width, height) = custom.split_once('x').ok_or_else(|| INVALID.to_owned())?;
@@ -406,7 +412,7 @@ mod tests {
         session.editor.scene = Scene { front: front.clone(), glow: Some(glow.clone()) };
         session.editor.layers = Layers { preset: GlyphPreset::Math,
             shape: GlowShape::Glyphs(GlyphPreset::Braille), resolution: Resolution::Custom(1440, 1080),
-            columns: 350, glow_opacity: 25, ..Layers::default() };
+            columns: 350, glow_opacity: 25, crop_custom: false, ..Layers::default() };
         session.wallpaper = Some(session.editor.clone());
         session.lane = Lane::Glow;
         session.scope = ExportScope::Glow;

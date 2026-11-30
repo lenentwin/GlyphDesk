@@ -317,10 +317,14 @@ unsafe extern "system" {
     fn EndDialog(window: HWND, result: isize) -> i32;
     fn SetDlgItemInt(window: HWND, id: i32, value: u32, signed: i32) -> i32;
     fn GetDlgItemInt(window: HWND, id: i32, valid: *mut i32, signed: i32) -> u32;
+    fn CheckDlgButton(window: HWND, id: i32, check: u32) -> i32;
+    fn IsDlgButtonChecked(window: HWND, id: i32) -> u32;
 }
 
-pub fn choose_resolution(owner: HWND, initial: (usize, usize)) -> Result<Option<crate::engine::Resolution>, String> {
-    let mut entry = ResolutionEntry { initial, selected: None };
+pub fn choose_resolution(owner: HWND, initial: (usize, usize), crop: bool)
+    -> Result<Option<(crate::engine::Resolution, bool)>, String>
+{
+    let mut entry = ResolutionEntry { initial, crop, selected: None };
     let result = unsafe {
         DialogBoxParamW(GetModuleHandleW(std::ptr::null()), 102 as *const u16, owner,
             Some(resolution_dialog), (&mut entry as *mut ResolutionEntry) as isize)
@@ -330,19 +334,22 @@ pub fn choose_resolution(owner: HWND, initial: (usize, usize)) -> Result<Option<
 
 struct ResolutionEntry {
     initial: (usize, usize),
-    selected: Option<crate::engine::Resolution>,
+    crop: bool,
+    selected: Option<(crate::engine::Resolution, bool)>,
 }
 
 unsafe extern "system" fn resolution_dialog(window: HWND, event: u32, wparam: usize, lparam: isize) -> isize {
     const ENTRY_POINTER: i32 = 16; // DWLP_USER on x64
     const WIDTH: i32 = 1001;
     const HEIGHT: i32 = 1002;
+    const CROP: i32 = 1003;
     match (event, wparam as u16) {
         (0x0110, _) => unsafe { // WM_INITDIALOG
             let entry = &*(lparam as *const ResolutionEntry);
             SetWindowLongPtrW(window, ENTRY_POINTER, lparam);
             SetDlgItemInt(window, WIDTH, entry.initial.0 as u32, 0);
             SetDlgItemInt(window, HEIGHT, entry.initial.1 as u32, 0);
+            CheckDlgButton(window, CROP, u32::from(entry.crop));
             1
         },
         (0x0111, 1) => unsafe { // WM_COMMAND / IDOK
@@ -355,7 +362,7 @@ unsafe extern "system" fn resolution_dialog(window: HWND, event: u32, wparam: us
                 .and_then(|(width, height)| crate::engine::Resolution::custom(width, height))
             {
                 let entry = &mut *(GetWindowLongPtrW(window, ENTRY_POINTER) as *mut ResolutionEntry);
-                entry.selected = Some(resolution);
+                entry.selected = Some((resolution, IsDlgButtonChecked(window, CROP) == 1));
                 EndDialog(window, 1);
             } else {
                 message(window, "Своё разрешение", "Введи ширину и высоту от 2 до 4096 пикселей.", 0x30);
