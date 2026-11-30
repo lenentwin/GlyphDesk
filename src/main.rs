@@ -199,7 +199,7 @@ impl App {
             let (width, height) = source.size(PREVIEW_EDGE);
             Frames { front: Arc::new(demo_frame(width, height, 0.0)), glow: None }
         });
-        let size = source.render_size(PREVIEW_EDGE);
+        let size = source.output_size(layers.resolution, PREVIEW_EDGE);
         let composite = raw.as_ref().map(|frames| renderer.compose(&frames.front, None, layers, size));
         let playing = !media::timeline(&source, glow_source.as_ref()).still;
         let mut app = Self {
@@ -311,7 +311,7 @@ impl App {
     }
 
     fn recompose(&mut self) {
-        let size = self.source.render_size(PREVIEW_EDGE);
+        let size = self.source.output_size(self.layers.resolution, PREVIEW_EDGE);
         self.composite = self.raw.as_ref()
             .map(|frames| self.renderer.compose(&frames.front, frames.glow.as_deref(), self.layers, size));
     }
@@ -552,8 +552,26 @@ impl App {
                 }
             }
             Action::ResolutionMenu => {
-                if let Some(resolution) = self.choose(action, Resolution::ALL, Some(self.layers.resolution), Resolution::label) {
+                let [hd, full_hd, qhd, uhd] = Resolution::ALL.map(Some);
+                let custom = matches!(self.layers.resolution, Resolution::Custom(..));
+                let selected = if custom { None } else { Some(self.layers.resolution) };
+                let options = [hd, full_hd, qhd, uhd, None];
+                let changed = match self.choose(action, options, Some(selected), |choice| {
+                    choice.map_or("Своё разрешение…", Resolution::label)
+                }) {
+                    Some(Some(preset)) => Some(preset),
+                    Some(None) => {
+                        let initial = self.source.output_size(self.layers.resolution, self.layers.resolution.edge());
+                        match choose_resolution(self.window, initial) {
+                            Ok(resolution) => resolution,
+                            Err(error) => { self.error("Не удалось открыть окно разрешения", error); None }
+                        }
+                    }
+                    None => None,
+                };
+                if let Some(resolution) = changed {
                     self.layers.resolution = resolution;
+                    self.recompose();
                 }
             }
             Action::ToggleGlow => { self.layers.glow = !self.layers.glow; self.original = false; self.recompose(); }

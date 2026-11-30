@@ -91,10 +91,16 @@ pub enum Resolution {
     FullHd,
     Qhd,
     Uhd,
+    Custom(u16, u16),
 }
 
 impl Resolution {
     pub const ALL: [Self; 4] = [Self::Hd, Self::FullHd, Self::Qhd, Self::Uhd];
+
+    pub fn custom(width: u16, height: u16) -> Option<Self> {
+        ((2..=4096).contains(&width) && (2..=4096).contains(&height))
+            .then_some(Self::Custom(width, height))
+    }
 
     pub fn edge(self) -> usize {
         match self {
@@ -102,6 +108,7 @@ impl Resolution {
             Self::FullHd => 1920,
             Self::Qhd => 2560,
             Self::Uhd => 3840,
+            Self::Custom(width, height) => usize::from(width.max(height)),
         }
     }
 
@@ -111,6 +118,14 @@ impl Resolution {
             Self::FullHd => "1080p",
             Self::Qhd => "1440p",
             Self::Uhd => "4K",
+            Self::Custom(..) => "Своё разрешение…",
+        }
+    }
+
+    pub fn caption(self) -> String {
+        match self {
+            Self::Custom(width, height) => format!("{width}×{height}"),
+            preset => preset.label().into(),
         }
     }
 }
@@ -212,9 +227,7 @@ impl Renderer {
     }
 
     fn draw_grid(&self, result: &mut Frame, source: &Frame, layers: Layers, glow: bool) {
-        let scale = (result.width as f64 / source.width as f64).min(result.height as f64 / source.height as f64);
-        let width = ((source.width as f64 * scale).round() as usize).clamp(1, result.width);
-        let height = ((source.height as f64 * scale).round() as usize).clamp(1, result.height);
+        let (width, height) = fitted_size(result, source);
         let origin_x = (result.width - width) / 2;
         let origin_y = (result.height - height) / 2;
         let density = if glow { layers.glow_columns } else { layers.columns };
@@ -282,17 +295,26 @@ fn composite_video(result: &mut Frame, source: &Frame, opacity: u8) {
         let first = (center / 256).min(from - 1);
         (first, (first + 1).min(from - 1), (center % 256) as u32)
     };
-    let columns: Vec<_> = (0..result.width).map(|x| sample_at(x, source.width, result.width)).collect();
-    for (y, row) in result.pixels.chunks_exact_mut(result.width).enumerate() {
-        let (top, bottom, dy) = sample_at(y, source.height, result.height);
+    let (width, height) = fitted_size(result, source);
+    let left_margin = (result.width - width) / 2;
+    let top_margin = (result.height - height) / 2;
+    let columns: Vec<_> = (0..width).map(|x| sample_at(x, source.width, width)).collect();
+    for (y, row) in result.pixels.chunks_exact_mut(result.width).skip(top_margin).take(height).enumerate() {
+        let (top, bottom, dy) = sample_at(y, source.height, height);
         let row_a = &source.pixels[top * source.width..][..source.width];
         let row_b = &source.pixels[bottom * source.width..][..source.width];
-        for (base, &(left, right, dx)) in row.iter_mut().zip(&columns) {
+        for (base, &(left, right, dx)) in row[left_margin..left_margin + width].iter_mut().zip(&columns) {
             let a = interpolate(row_a[left], row_a[right], dx);
             let b = interpolate(row_b[left], row_b[right], dx);
             overlay(base, interpolate(a, b, dy));
         }
     }
+}
+
+fn fitted_size(canvas: &Frame, source: &Frame) -> (usize, usize) {
+    let scale = (canvas.width as f64 / source.width as f64).min(canvas.height as f64 / source.height as f64);
+    (((source.width as f64 * scale).round() as usize).clamp(1, canvas.width),
+     ((source.height as f64 * scale).round() as usize).clamp(1, canvas.height))
 }
 
 fn interpolate(a: u32, b: u32, weight: u32) -> u32 {

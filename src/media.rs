@@ -1,4 +1,4 @@
-use crate::engine::{DEMO_DURATION, Frame, Layers, Renderer, TopLayer, demo_frame};
+use crate::engine::{DEMO_DURATION, Frame, Layers, Renderer, Resolution, TopLayer, demo_frame};
 use std::ffi::OsString;
 use std::fs::{self, File, OpenOptions};
 use std::io::{self, BufWriter, Read, Write};
@@ -199,6 +199,17 @@ impl Source {
             ((long as f64 * self.ratio).round() as usize, long)
         };
         ((width.max(2) + 1) & !1, (height.max(2) + 1) & !1)
+    }
+
+    pub fn output_size(&self, resolution: Resolution, max_edge: usize) -> (usize, usize) {
+        match resolution {
+            Resolution::Custom(width, height) => {
+                let edge = resolution.edge();
+                let scale = |side| (usize::from(side) * max_edge.min(edge) / edge).max(1);
+                (scale(width), scale(height))
+            }
+            _ => self.render_size(max_edge),
+        }
     }
 
     pub fn playback_fps(&self) -> f64 {
@@ -484,7 +495,8 @@ impl Playback {
             let run = || -> Result<()> {
                 let fps = scene.clock().playback_fps();
                 let edges = layers.map_or([max_edge; 2], |settings| sampling_edges(max_edge, settings));
-                let size = scene.front.render_size(max_edge);
+                let size = layers.map_or_else(|| scene.front.render_size(max_edge),
+                    |settings| scene.front.output_size(settings.resolution, max_edge));
                 let mut stream = SceneReader::open(
                     &scene, tools.as_ref(), edges, fps, seconds, false, &signal,
                 )?;
@@ -568,14 +580,17 @@ impl Export<'_> {
         let single = !self.format.animated() || source.still;
         let mut fps = source.playback_fps();
         let edge = self.layers.resolution.edge();
+        let size = self.scene.front.output_size(self.layers.resolution, edge);
+        let (width, height) = size;
+        if self.format == Format::Mp4 && (width % 2 != 0 || height % 2 != 0) {
+            return Err("Для MP4 ширина и высота должны быть чётными.".into());
+        }
         if self.format == Format::Gif {
             fps = fps.min(20.0);
         }
         let start = if single { self.position } else { 0.0 };
         let edges = sampling_edges(edge, self.layers);
         let mut stream = SceneReader::open(self.scene, Some(self.tools), edges, fps, start, single, cancel)?;
-        let size = self.scene.front.render_size(edge);
-        let (width, height) = size;
         let temporary = Temporary::beside(self.path, self.format.extension())?;
         let mut encoder = self.tools.ffmpeg();
         encoder.args(["-y", "-f", "rawvideo", "-pixel_format", "bgra", "-video_size",
@@ -717,7 +732,7 @@ pub fn create_wallpaper(scene: &Scene, tools: Option<&Tools>, layers: Layers, ca
     let edge = layers.resolution.edge();
     let frames = SceneReader::open(scene, tools, sampling_edges(edge, layers), 24.0, 0.0, true, cancel)?
         .next()?.ok_or_else(|| "Изображение не декодировано.".to_owned())?;
-    let result = Renderer::new().compose(&frames.front, frames.glow.as_deref(), layers, scene.front.render_size(edge));
+    let result = Renderer::new().compose(&frames.front, frames.glow.as_deref(), layers, scene.front.output_size(layers.resolution, edge));
     let data_dir = data_directory()?;
     fs::create_dir_all(&data_dir).map_err(|e| e.to_string())?;
     let path = data_dir.join(format!("wallpaper-{}.bmp", unique_name()));

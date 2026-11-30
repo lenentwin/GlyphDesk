@@ -1,2 +1,17 @@
+#pragma code_page(65001)
 1 24 "res\\app.manifest"
 101 ICON "res\\glyph.ico"
+
+102 DIALOGEX 0, 0, 206, 119
+STYLE 0x80C800C0
+CAPTION "Своё разрешение"
+FONT 9, "Segoe UI"
+BEGIN
+    LTEXT "Ширина, пикселей", -1, 12, 12, 115, 12
+    EDITTEXT 1001, 131, 10, 63, 15, 0x2000 | 0x80 | 0x10000
+    LTEXT "Высота, пикселей", -1, 12, 34, 115, 12
+    EDITTEXT 1002, 131, 32, 63, 15, 0x2000 | 0x80 | 0x10000
+    LTEXT "От 2 до 4096. Для MP4 нужны чётные размеры.", -1, 12, 57, 182, 23
+    DEFPUSHBUTTON "Применить", 1, 77, 94, 58, 15
+    PUSHBUTTON "Отмена", 2, 140, 94, 54, 15
+END

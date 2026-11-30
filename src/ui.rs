@@ -305,7 +305,7 @@ impl Editor<'_, '_> {
         self.canvas.line(47, 46, 55, 46, ACCENT_INK);
         self.canvas.text("Glyph Desk", Rect::new(80, 13, 280, 34), 25, Face::Bold, TEXT, 0);
         self.canvas.text("ASCII-конвертер и живые обои", Rect::new(81, 47, 330, 18), 12, Face::Normal, MUTED, 0);
-        self.button(Rect::new(width - 459, 22, 121, 35), &format!("ASCII {}  ▾", self.state.layers.resolution.label()),
+        self.button(Rect::new(width - 459, 22, 121, 35), &format!("{}  ▾", self.state.layers.resolution.caption()),
             Action::ResolutionMenu, Button::Secondary, true);
         self.button(Rect::new(width - 329, 22, 132, 35), "Настройки", Action::Settings(true), Button::Secondary, true);
         self.button(Rect::new(width - 188, 22, 164, 35), "＋   Открыть файл", Action::Open, Button::Secondary, !self.state.busy);

@@ -322,16 +322,21 @@ fn write_composition(output: &mut String, key: &str, value: &Composition) -> Res
     let glow = value.scene.glow.as_ref().map(write_source).transpose()?.unwrap_or_else(|| "-".into());
     let layers = value.layers;
     writeln!(output, "{key}.front={top}\n{key}.glow={glow}").unwrap();
-    writeln!(output, "{key}.layers={}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
+    let preset = Resolution::ALL.iter().position(|&preset| preset == layers.resolution).unwrap_or(1);
+    write!(output, "{key}.layers={}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}|{}",
         layers.top as u8, layers.columns, layers.colored, layers.preset as u8, layers.top_color,
         layers.top_opacity, layers.glow, layers.shape.code(), layers.glow_columns, layers.glow_color,
-        layers.glow_opacity, layers.resolution as u8).unwrap();
+        layers.glow_opacity, preset).unwrap();
+    if let Resolution::Custom(width, height) = layers.resolution {
+        write!(output, "|{width}x{height}").unwrap();
+    }
+    output.push('\n');
     Ok(())
 }
 
 fn read_layers(text: &str) -> Result<Layers> {
     let mut fields = text.split('|');
-    let settings = Layers {
+    let mut settings = Layers {
         top: choice([TopLayer::Ascii, TopLayer::Video], read_value(&mut fields).ok())?,
         columns: read_value(&mut fields)?,
         colored: read_value(&mut fields)?,
@@ -348,6 +353,12 @@ fn read_layers(text: &str) -> Result<Layers> {
             Some(value) => choice(Resolution::ALL, value.parse().ok())?,
         },
     };
+    if let Some(custom) = fields.next() {
+        let (width, height) = custom.split_once('x').ok_or_else(|| INVALID.to_owned())?;
+        settings.resolution = width.parse().ok().zip(height.parse().ok())
+            .and_then(|(width, height)| Resolution::custom(width, height))
+            .ok_or_else(|| INVALID.to_owned())?;
+    }
     if !(TOP_COLUMNS.0..=TOP_COLUMNS.1).contains(&settings.columns)
         || !(GLOW_COLUMNS.0..=GLOW_COLUMNS.1).contains(&settings.glow_columns)
         || settings.top_opacity > 100 || settings.glow_opacity > 100
@@ -394,7 +405,7 @@ mod tests {
         let mut session = Session::default();
         session.editor.scene = Scene { front: front.clone(), glow: Some(glow.clone()) };
         session.editor.layers = Layers { preset: GlyphPreset::Math,
-            shape: GlowShape::Glyphs(GlyphPreset::Braille), resolution: Resolution::Uhd,
+            shape: GlowShape::Glyphs(GlyphPreset::Braille), resolution: Resolution::Custom(1440, 1080),
             columns: 350, glow_opacity: 25, ..Layers::default() };
         session.wallpaper = Some(session.editor.clone());
         session.lane = Lane::Glow;
@@ -420,6 +431,8 @@ mod tests {
         assert_eq!(restored.editor.scene.front.path, front.path);
         assert!(restored.editor.scene.glow.is_none());
         assert_eq!(restored.editor.layers, session.editor.layers);
+        assert_eq!(restored.editor.scene.front.output_size(restored.editor.layers.resolution, 1440), (1440, 1080));
+        assert_eq!(restored.editor.scene.front.output_size(restored.editor.layers.resolution, 1280), (1280, 960));
         let wallpaper = restored.wallpaper.as_ref().unwrap();
         assert_eq!(wallpaper.scene.glow.as_ref().unwrap().path, glow.path);
         assert_eq!(wallpaper.layers, session.wallpaper.as_ref().unwrap().layers);

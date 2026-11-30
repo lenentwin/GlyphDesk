@@ -310,6 +310,66 @@ unsafe extern "system" {
 
 pub fn wide(text: &str) -> Vec<u16> { text.encode_utf16().chain([0]).collect() }
 
+#[link(name = "user32")]
+unsafe extern "system" {
+    fn DialogBoxParamW(instance: HANDLE, template: *const u16, owner: HWND,
+        proc: Option<WndProc>, parameter: isize) -> isize;
+    fn EndDialog(window: HWND, result: isize) -> i32;
+    fn SetDlgItemInt(window: HWND, id: i32, value: u32, signed: i32) -> i32;
+    fn GetDlgItemInt(window: HWND, id: i32, valid: *mut i32, signed: i32) -> u32;
+}
+
+pub fn choose_resolution(owner: HWND, initial: (usize, usize)) -> Result<Option<crate::engine::Resolution>, String> {
+    let mut entry = ResolutionEntry { initial, selected: None };
+    let result = unsafe {
+        DialogBoxParamW(GetModuleHandleW(std::ptr::null()), 102 as *const u16, owner,
+            Some(resolution_dialog), (&mut entry as *mut ResolutionEntry) as isize)
+    };
+    if result == -1 { Err(std::io::Error::last_os_error().to_string()) } else { Ok(entry.selected) }
+}
+
+struct ResolutionEntry {
+    initial: (usize, usize),
+    selected: Option<crate::engine::Resolution>,
+}
+
+unsafe extern "system" fn resolution_dialog(window: HWND, event: u32, wparam: usize, lparam: isize) -> isize {
+    const ENTRY_POINTER: i32 = 16; // DWLP_USER on x64
+    const WIDTH: i32 = 1001;
+    const HEIGHT: i32 = 1002;
+    match (event, wparam as u16) {
+        (0x0110, _) => unsafe { // WM_INITDIALOG
+            let entry = &*(lparam as *const ResolutionEntry);
+            SetWindowLongPtrW(window, ENTRY_POINTER, lparam);
+            SetDlgItemInt(window, WIDTH, entry.initial.0 as u32, 0);
+            SetDlgItemInt(window, HEIGHT, entry.initial.1 as u32, 0);
+            1
+        },
+        (0x0111, 1) => unsafe { // WM_COMMAND / IDOK
+            let dimension = |id| {
+                let mut valid = 0;
+                let value = GetDlgItemInt(window, id, &mut valid, 0);
+                (valid != 0).then(|| u16::try_from(value).ok()).flatten()
+            };
+            if let Some(resolution) = dimension(WIDTH).zip(dimension(HEIGHT))
+                .and_then(|(width, height)| crate::engine::Resolution::custom(width, height))
+            {
+                let entry = &mut *(GetWindowLongPtrW(window, ENTRY_POINTER) as *mut ResolutionEntry);
+                entry.selected = Some(resolution);
+                EndDialog(window, 1);
+            } else {
+                message(window, "Своё разрешение", "Введи ширину и высоту от 2 до 4096 пикселей.", 0x30);
+            }
+            1
+        },
+        (0x0111, 2) | (0x0010, _) => {
+            unsafe { EndDialog(window, 0); }
+            1
+        }
+        _ => 0,
+    }
+}
+
 pub fn wide_path(path: &Path) -> Vec<u16> {
     path.as_os_str().encode_wide().chain([0]).collect()
 }
